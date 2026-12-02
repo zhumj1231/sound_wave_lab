@@ -517,14 +517,85 @@ canvas {
 
 .harmonic-row {
   display: grid;
-  grid-template-columns: 54px 86px 1fr 78px;
+  grid-template-columns: 42px 72px 1fr 94px 66px;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 11.5px;
   padding: 5px 8px;
   border-radius: 7px;
   background: rgba(7, 11, 18, 0.65);
   border: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.formula-sheet-panel {
+  margin-top: 14px;
+  scroll-margin-top: calc(var(--topbar-h, 112px) + 14px);
+}
+
+.formula-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.formula-card {
+  background: rgba(7, 11, 18, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formula-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.formula-unit-pill {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.formula-eq {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 12px;
+  color: #a7f3d0;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  border-radius: 6px;
+  padding: 6px 8px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.formula-units {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.formula-live {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.08);
+  border-left: 3px solid var(--amber);
+  padding: 5px 8px;
+  border-radius: 0 6px 6px 0;
+  word-break: break-word;
 }
 
 .harmonic-row.inactive {
@@ -745,7 +816,7 @@ canvas {
 }
 
 @media (max-width: 920px) {
-  .micro-grid, .fourier-grid, .fourier-bottom-grid, .pillars-grid {
+  .micro-grid, .fourier-grid, .fourier-bottom-grid, .pillars-grid, .formula-cards-grid {
     grid-template-columns: 1fr;
   }
 }

@@ -314,6 +314,7 @@ export function detectPitchYIN(samples, sampleRate, minFreq = 75, maxFreq = 1100
   const info = freqToNoteInfo(freq);
   return {
     freq,
+    tau: refinedTau,
     confidence: Math.max(0, 1 - cmnd[bestTau]),
     anchorSample,
     ...info,

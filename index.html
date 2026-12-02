@@ -20,6 +20,7 @@
       <nav class="section-nav" aria-label="章节导航">
         <a href="#stage-1" class="nav-pill">1. 看波形</a>
         <a href="#stage-2" class="nav-pill">2. 傅里叶展开</a>
+        <a href="#formula-lab" class="nav-pill">📐 公式与数值</a>
         <a href="#stage-3" class="nav-pill">3. 钢琴如何模拟调子</a>
         <a href="#stage-4" class="nav-pill">4. 探索 Q&amp;A</a>
       </nav>
@@ -166,10 +167,18 @@
         <div class="panel formula-panel">
           <div class="panel-head">
             <span>当前切片的傅里叶展开前几项</span>
-            <span class="panel-sub">每一项都是一个纯正弦波</span>
+            <span class="panel-sub">频率(Hz) · 振幅 Aₖ · 相位 φₖ(rad) · 倍频</span>
           </div>
           <div id="harmonic-list" class="harmonic-list"></div>
         </div>
+      </div>
+
+      <div id="formula-lab" class="panel formula-sheet-panel">
+        <div class="panel-head">
+          <span>📐 落地计算手册：所有音频公式、物理单位与当前切片实时代入</span>
+          <span class="panel-sub">拖动紫色切片框或改 N 时，以下每一项真实数值都会跟着重算</span>
+        </div>
+        <div id="formula-cards" class="formula-cards-grid"></div>
       </div>
     </section>
 

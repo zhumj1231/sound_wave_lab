@@ -91,6 +91,7 @@ const el = {
   canvasEpicycle: document.getElementById('canvas-epicycle'),
   btnToggleEpicycle: document.getElementById('btn-toggle-epicycle'),
   harmonicList: document.getElementById('harmonic-list'),
+  formulaCards: document.getElementById('formula-cards'),
 
   canvasPianoRoll: document.getElementById('canvas-pianoroll'),
   canvasCompare: document.getElementById('canvas-compare'),
@@ -216,7 +217,8 @@ function recomputeSliceAnalysis() {
   el.fourierNVal.textContent = String(state.fourierN);
 
   const reconSlice = synthesizeFromComponents(dft.dc, sortedComponents, state.fourierN, M);
-  const fitPct = computeFitSimilarity(resampledOrig, reconSlice);
+  const fitStats = computeFitStats(resampledOrig, reconSlice);
+  const fitPct = fitStats.pct;
 
   // Build matching Piano Key slice & spectrum for Stage 3 comparison
   const targetMidi = state.manualPianoMidi ?? (pitch ? pitch.nearestMidi : 64);
@@ -234,11 +236,14 @@ function recomputeSliceAnalysis() {
 
   state.analysis = {
     rawSlice,
+    rawLen,
     rawRms,
+    sliceDurSec,
     resampledOrig,
     dft,
     sortedComponents,
     reconSlice,
+    fitStats,
     fitPct,
     pitch,
     origSpectrum,
@@ -252,7 +257,7 @@ function recomputeSliceAnalysis() {
   highlightVirtualPiano(targetMidi);
 }
 
-function computeFitSimilarity(orig, recon) {
+function computeFitStats(orig, recon) {
   let errSum = 0;
   let origSum = 0;
   for (let i = 0; i < orig.length; i++) {
@@ -260,9 +265,9 @@ function computeFitSimilarity(orig, recon) {
     errSum += d * d;
     origSum += orig[i] * orig[i];
   }
-  if (origSum < 1e-8) return '0.0000';
+  if (origSum < 1e-8) return { pct: '0.0000', errSum, origSum };
   const r2 = Math.max(0, 1 - errSum / origSum);
-  return (r2 * 100).toFixed(4);
+  return { pct: (r2 * 100).toFixed(4), errSum, origSum };
 }
 
 function updateReadouts() {
@@ -308,14 +313,140 @@ function updateReadouts() {
     const color = HARMONIC_COLORS[i % HARMONIC_COLORS.length];
     const pct = Math.min(100, Math.round((c.amp / maxAmp) * 100));
     const ratio = f0 ? (c.freq / f0).toFixed(1) + '×f₀' : `k=${c.k}`;
+    const phaseSign = c.phase >= 0 ? '+' : '';
 
     row.innerHTML = `
       <span class="mono" style="color:${color}">#${i + 1}</span>
-      <span class="mono">${c.freq.toFixed(0)} Hz</span>
+      <span class="mono">${c.freq.toFixed(1)}Hz</span>
       <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color}"></div></div>
+      <span class="mono" style="color:#cbd5e1">A=${c.amp.toFixed(3)} φ=${phaseSign}${c.phase.toFixed(2)}</span>
       <span class="mono" style="color:#94a3b8;text-align:right">${ratio}</span>
     `;
     el.harmonicList.appendChild(row);
+  }
+
+  renderFormulaCards();
+}
+
+function renderFormulaCards() {
+  if (!el.formulaCards || !state.analysis || !state.song) return;
+  const {
+    rawLen,
+    rawRms,
+    sliceDurSec,
+    dft,
+    sortedComponents,
+    fitStats,
+    pitch,
+    origSpectrum,
+    targetMidi,
+  } = state.analysis;
+
+  const sr = state.song.sampleRate;
+  const dtUs = (1e6 / sr).toFixed(2);
+  const deltaF = 1 / sliceDurSec;
+  const c1 = sortedComponents[0];
+  const c2 = sortedComponents[1];
+  const c3 = sortedComponents[2];
+  const targetFreq = midiToFreq(targetMidi);
+  const targetName = midiToNoteName(targetMidi);
+
+  const topFormulaTerms = [c1, c2, c3]
+    .filter(Boolean)
+    .map((c) => {
+      const sign = c.phase >= 0 ? '+' : '-';
+      return `${c.amp.toFixed(3)}·cos(2π·${c.freq.toFixed(1)}t ${sign} ${Math.abs(c.phase).toFixed(2)})`;
+    })
+    .join(' + ');
+
+  const pitchFormulaLive = pitch
+    ? `当前实测：f₀ = ${sr} / ${pitch.tau.toFixed(2)} = ${pitch.freq.toFixed(2)} Hz；T₀ = 1000 / ${pitch.freq.toFixed(2)} = ${(1000 / pitch.freq).toFixed(2)} ms`
+    : '当前切片为静音或非周期辅音（无稳定周期 τ，故暂不计算 f₀）';
+
+  const midiFormulaLive = pitch
+    ? `当前实测：m = 69 + 12·log₂(${pitch.freq.toFixed(1)}/440) = ${pitch.exactMidi.toFixed(2)} → 最近键 ${pitch.noteName}(#${pitch.nearestMidi}, ${pitch.nearestFreq.toFixed(1)}Hz)，偏差 ${pitch.cents >= 0 ? '+' : ''}${pitch.cents} cents`
+    : `对比琴键 ${targetName}（MIDI #${targetMidi}）：f_key = 440 × 2^((${targetMidi}-69)/12) = ${targetFreq.toFixed(2)} Hz`;
+
+  const dftLive1 = c1
+    ? `最强分量 k=${c1.k}：fₖ = ${c1.k}×${deltaF.toFixed(2)} = ${c1.freq.toFixed(2)} Hz；投影得 a=${c1.a.toFixed(4)}, b=${c1.b.toFixed(4)} → A=√(a²+b²)=${c1.amp.toFixed(4)}，φ=${c1.phase.toFixed(2)} rad`
+    : '暂无有效分量';
+
+  const pianoB = 0.00014 * Math.pow(Math.max(0.4, Math.min(2.5, targetFreq / 261.63)), 0.7);
+  const f3Piano = 3 * targetFreq * Math.sqrt(1 + pianoB * 9);
+
+  const cards = [
+    {
+      title: '1. 数字采样与切片点数',
+      unit: 'Hz / ms / samples / 无量纲',
+      eq: 'N_raw = ⌊(ΔT_ms / 1000) · fₛ⌋ ,   RMS = √( (1/N) Σ x[n]² )',
+      units: 'fₛ 为采样率 (Hz)；Δt = 1/fₛ 为采样间隔 (μs)；x[n] ∈ [-1, 1] 为归一化声压振幅（无量纲）。',
+      live: `当前代入：fₛ=${sr} Hz (Δt=${dtUs} μs)，ΔT=${state.sliceDurMs} ms → N_raw=${rawLen} samples；当前切片 RMS=${rawRms.toFixed(4)}`,
+    },
+    {
+      title: '2. 怎么选取傅里叶频率 fₖ？（网格化）',
+      unit: 'Δf (Hz) · s',
+      eq: 'Δf = 1 / ΔT_sec ,   fₖ = k · Δf   (k = 1, 2, …, M/2)',
+      units: 'ΔT_sec 为窗口时长 (s)；频率不是乱选，而是以窗口倒数为步长等距排列；M=240 为重采样点数。',
+      live: `当前代入：ΔT=${sliceDurSec.toFixed(3)} s → 基准步长 Δf = 1/${sliceDurSec.toFixed(3)} = ${deltaF.toFixed(2)} Hz；可选频率为 ${deltaF.toFixed(1)}, ${(2 * deltaF).toFixed(1)}, ${(3 * deltaF).toFixed(1)} … Hz`,
+    },
+    {
+      title: '3. 怎么计算每个 fₖ 的振幅 Aₖ 与相位 φₖ？',
+      unit: 'Aₖ 无量纲 · φₖ 弧度 (rad)',
+      eq: 'aₖ=(2/M)Σx[n]cos(2πkn/M), bₖ=(2/M)Σx[n]sin(2πkn/M) → Aₖ=√(aₖ²+bₖ²), φₖ=atan2(-bₖ,aₖ)',
+      units: '把切片和标准 cos/sin 波做正交点乘投影，互不干扰地“筛”出每个频率的成分；φₖ 决定波峰左右起点（单位 rad，2π≈6.283 rad）。',
+      live: dftLive1,
+    },
+    {
+      title: '4. 当前切片的傅里叶展开实式（前 3 项）',
+      unit: 't (s) · Hz · rad',
+      eq: 'x_N(t) = c₀ + Σᵢ₌₁ᴺ Aᵢ · cos(2π fᵢ t + φᵢ)',
+      units: 'c₀ 为直流偏置（均值）；按能量排序后依次叠加前 N 项即可拼出原波形。',
+      live: `x(t) ≈ ${dft.dc.toFixed(4)} + ${topFormulaTerms || '0'} + …（当前保留 N=${state.fourierN} 项）`,
+    },
+    {
+      title: '5. YIN 基频与周期换算',
+      unit: 'samples · Hz · ms',
+      eq: 'f₀ = fₛ / τ_best ,   T₀ = (1000 / f₀) ms',
+      units: 'τ_best 为 YIN 差分最小时滞（单位：采样点数 samples，经抛物线插值可带小数）；f₀ 为基频 (Hz)；T₀ 为单周期时长 (ms)。',
+      live: pitchFormulaLive,
+    },
+    {
+      title: '6. 十二平均律（频率 ↔ 琴键 ↔ 音分）',
+      unit: 'semitones · Hz · cents',
+      eq: 'm = 69 + 12·log₂(f₀/440) ,  f_key = 440·2^((m_key-69)/12) ,  cents = 1200·log₂(f₀/f_key)',
+      units: 'A4=69 号键=440 Hz；1 个半音=100 cents（音分），人耳通常能分辨约 ±5~10 cents 的音准差异。',
+      live: midiFormulaLive,
+    },
+    {
+      title: '7. 4096 点 FFT 频谱分辨率与加窗',
+      unit: 'Hz/bin · bins',
+      eq: 'Δf_FFT = fₛ / N_FFT ,   w[n] = 0.5 · (1 - cos(2πn / (L-1)))',
+      units: '频谱图使用 L≈2866 点汉宁窗 w[n] 补零到 N_FFT=4096 点，用于抑制截断毛刺并细化频率刻度。',
+      live: `当前代入：Δf_FFT = ${sr} / 4096 = ${origSpectrum.binHz.toFixed(2)} Hz/bin；频谱主峰位于 ${origSpectrum.peakFreq.toFixed(1)} Hz（幅值 ${origSpectrum.peakMag.toFixed(3)}）`,
+    },
+    {
+      title: '8. 波形拟合度 R² 与钢琴弦物理建模',
+      unit: '% · 能量无量纲 · s',
+      eq: 'R² = (1 - Σ(x-x_N)² / Σx²) × 100% ,   f_piano,k = k·f₀·√(1 + B·k²)',
+      units: 'R² 衡量剩余误差能量占总能量比例；钢琴高次泛音因钢弦刚度 B 略微偏高（非谐波性），使音色比纯正弦更清亮真实。',
+      live: `拟合代入：R² = (1 - ${fitStats.errSum.toFixed(4)}/${fitStats.origSum.toFixed(4)})×100% = ${fitStats.pct}%；${targetName} 键第3泛音 f₃=${f3Piano.toFixed(1)} Hz (B=${pianoB.toFixed(5)})`,
+    },
+  ];
+
+  el.formulaCards.innerHTML = '';
+  for (const card of cards) {
+    const div = document.createElement('div');
+    div.className = 'formula-card';
+    div.innerHTML = `
+      <div class="formula-title">
+        <span>${card.title}</span>
+        <span class="formula-unit-pill">${card.unit}</span>
+      </div>
+      <div class="formula-eq">${card.eq}</div>
+      <div class="formula-units">${card.units}</div>
+      <div class="formula-live">${card.live}</div>
+    `;
+    el.formulaCards.appendChild(div);
   }
 }
 
@@ -686,7 +817,8 @@ function bindEvents() {
     el.fourierNVal.textContent = String(state.fourierN);
     const { dft, sortedComponents, resampledOrig } = state.analysis;
     state.analysis.reconSlice = synthesizeFromComponents(dft.dc, sortedComponents, state.fourierN, resampledOrig.length);
-    state.analysis.fitPct = computeFitSimilarity(resampledOrig, state.analysis.reconSlice);
+    state.analysis.fitStats = computeFitStats(resampledOrig, state.analysis.reconSlice);
+    state.analysis.fitPct = state.analysis.fitStats.pct;
     updateReadouts();
     renderAll();
   });
@@ -706,7 +838,8 @@ function bindEvents() {
       el.fourierNVal.textContent = String(state.fourierN);
       const { dft, sortedComponents, resampledOrig } = state.analysis;
       state.analysis.reconSlice = synthesizeFromComponents(dft.dc, sortedComponents, state.fourierN, resampledOrig.length);
-      state.analysis.fitPct = computeFitSimilarity(resampledOrig, state.analysis.reconSlice);
+      state.analysis.fitStats = computeFitStats(resampledOrig, state.analysis.reconSlice);
+      state.analysis.fitPct = state.analysis.fitStats.pct;
       updateReadouts();
       renderAll();
     };
