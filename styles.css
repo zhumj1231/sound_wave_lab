@@ -253,7 +253,7 @@ code {
 }
 
 .stage-card {
-  scroll-margin-top: 120px;
+  scroll-margin-top: calc(var(--topbar-h, 112px) + 14px);
 }
 
 .stage-header h2 {
@@ -274,6 +274,7 @@ code {
 .stage-tag.cyan { color: var(--cyan); background: rgba(56, 189, 248, 0.1); }
 .stage-tag.emerald { color: var(--emerald); background: rgba(52, 211, 153, 0.1); }
 .stage-tag.amber { color: var(--amber); background: rgba(245, 158, 11, 0.1); }
+.stage-tag.violet { color: var(--violet); background: rgba(167, 139, 250, 0.12); }
 
 .lead-text {
   color: #cbd5e1;
@@ -666,6 +667,73 @@ canvas {
   margin: 0;
   font-size: 13px;
   color: #cbd5e1;
+}
+
+.qa-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qa-item {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.qa-item[open] {
+  border-color: rgba(167, 139, 250, 0.42);
+}
+
+.qa-item summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.qa-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.qa-item summary::after {
+  content: '+';
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 16px;
+  color: var(--violet);
+  flex-shrink: 0;
+}
+
+.qa-item[open] summary::after {
+  content: '−';
+}
+
+.qa-body {
+  padding: 0 16px 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.08);
+  font-size: 13.5px;
+  color: #cbd5e1;
+}
+
+.qa-body p {
+  margin: 10px 0 0;
+}
+
+.qa-body ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.qa-body li {
+  margin: 6px 0;
 }
 
 .footer {
