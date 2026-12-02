@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>声波实验室 · 波形、傅里叶展开与钢琴模拟调子</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">∿</div>
+        <div>
+          <h1>声波实验室 · 傅里叶展开与钢琴模拟</h1>
+          <p class="subtitle">从一段歌的波形出发，拆解正弦波，看懂钢琴为何能模拟出它的调子</p>
+        </div>
+      </div>
+
+      <nav class="section-nav" aria-label="章节导航">
+        <a href="#stage-1" class="nav-pill">1. 看波形</a>
+        <a href="#stage-2" class="nav-pill">2. 傅里叶展开</a>
+        <a href="#stage-3" class="nav-pill">3. 钢琴如何模拟调子</a>
+      </nav>
+    </div>
+
+    <div class="control-deck">
+      <div class="song-picker" id="song-picker">
+        <button class="chip active" data-song="twinkle-real-vocal">🎙️ 《小星星》真人清唱</button>
+        <button class="chip" data-song="ode-to-joy">🎵 《欢乐颂》人声合成</button>
+        <button class="chip" data-song="jasmine-flower">🎋 《茉莉花》竹笛</button>
+        <button class="chip" data-song="canon-missing-f0">🔬 《卡农》缺失基频</button>
+        <button class="chip mic-chip" id="btn-mic-record" title="用麦克风唱或哼 5 秒钟，立即拆解你自己的声音！">🎤 唱一句（麦克风）</button>
+        <label class="chip upload-chip" title="上传本地 MP3 / WAV / OGG 音频片段">
+          📂 上传本地歌曲
+          <input type="file" id="audio-upload" accept="audio/*" hidden />
+        </label>
+      </div>
+
+      <div class="transport-bar">
+        <button id="btn-play-toggle" class="btn-primary">▶ 播放</button>
+        <div class="mode-switch" id="mode-switch" role="group" aria-label="播放音轨模式">
+          <button class="mode-btn active" data-mode="original">仅原声</button>
+          <button class="mode-btn" data-mode="piano-melody">钢琴单音模拟</button>
+          <button class="mode-btn" data-mode="piano-full">钢琴+和弦模拟</button>
+          <button class="mode-btn" data-mode="layered">原声+钢琴叠奏</button>
+        </div>
+        <span id="time-readout" class="mono-readout">0.00s / 0.00s</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Stage 1 -->
+    <section id="stage-1" class="card stage-card">
+      <div class="stage-header">
+        <div>
+          <span class="stage-tag cyan">STAGE 01 · TIME DOMAIN</span>
+          <h2>一、从样例歌曲切出一小段，看清声音的「波形」</h2>
+          <p id="song-desc" class="lead-text"></p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span>全曲宏观波形（点击或拖动紫色分析框，选择你想解剖的时刻）</span>
+          <div class="quick-jumps" id="quick-jumps"></div>
+        </div>
+        <canvas id="canvas-macro" class="canvas-macro" aria-label="全曲波形"></canvas>
+      </div>
+
+      <div class="grid-two micro-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <span>局部时间切片放大（约 <strong id="slice-ms-label">32</strong> 毫秒的空气振动曲线）</span>
+            <label class="inline-slider">
+              窗口宽度
+              <input type="range" id="slice-dur-slider" min="16" max="60" value="32" step="2" />
+            </label>
+          </div>
+          <canvas id="canvas-micro" class="canvas-micro" aria-label="局部波形放大"></canvas>
+        </div>
+
+        <div class="metrics-stack">
+          <div class="metric-card">
+            <span class="metric-label">当前切片时间点</span>
+            <strong id="metric-time" class="metric-val mono">0.00 s</strong>
+            <span class="metric-hint">拖动上方紫色框可扫描整首歌</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">识别出的主基频 f₀</span>
+            <strong id="metric-f0" class="metric-val cyan mono">-- Hz</strong>
+            <span id="metric-period" class="metric-hint">周期 T₀ = -- ms</span>
+          </div>
+          <div class="metric-card">
+            <span class="metric-label">最接近的钢琴琴键</span>
+            <strong id="metric-note" class="metric-val amber mono">--</strong>
+            <span id="metric-cents" class="metric-hint">音高偏差：-- cents</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="insight-banner">
+        <strong>观察结论：</strong> 宏观上看歌曲起伏很大，但放大到 30 毫秒内，绝大多数乐音都在做<strong>重复的周期性振动</strong>。波形的形状之所以比纯正弦波曲折得多，是因为它同时混叠了基频与多个高次泛音——下一步我们用傅里叶分析把它一层层展开。
+      </div>
+    </section>
+
+    <!-- Stage 2 -->
+    <section id="stage-2" class="card stage-card">
+      <div class="stage-header">
+        <div>
+          <span class="stage-tag emerald">STAGE 02 · FOURIER ANALYSIS</span>
+          <h2>二、傅里叶展开：把复杂波形拆成纯正弦波之和</h2>
+          <p class="lead-text">
+            法国数学家傅里叶证明：任何周期性或有限长度的声波 <code>x(t)</code>，都可以精确展开为一系列不同频率、振幅和相位的纯正弦波叠加：
+            <code>x(t) = Σ Aₖ cos(2π fₖ t + φₖ)</code>。试着拖动滑块，看正弦波如何一步步“拼”出上面的原声波形！
+          </p>
+        </div>
+      </div>
+
+      <div class="fourier-toolbar" id="fourier-toolbar">
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <span>保留展开项数 <strong>N = <span id="fourier-n-val" class="emerald mono">4</span></strong> / <span id="fourier-max-val" class="mono">32</span></span>
+            <span class="fit-badge">波形拟合度：<strong id="fit-score" class="mono">--%</strong></span>
+          </div>
+          <input type="range" id="fourier-n-slider" min="1" max="32" value="4" step="1" />
+        </div>
+
+        <div class="btn-group">
+          <button id="btn-animate-fourier" class="btn-secondary">▶ 演示逐阶展开</button>
+          <button id="btn-sort-mode" class="btn-ghost" data-sort="energy">排序：按能量从主到次</button>
+          <button id="btn-audition-orig" class="btn-ghost cyan-outline">🔊 听原声切片</button>
+          <button id="btn-audition-recon" class="btn-ghost emerald-outline">🔊 听前 N 阶正弦叠加声</button>
+        </div>
+      </div>
+
+      <div class="grid-two fourier-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <span>时域展开：前 N 阶正弦波叠加拟合 &amp; 独立正弦分量</span>
+            <span class="panel-sub">绿线逐步逼近蓝色虚线</span>
+          </div>
+          <canvas id="canvas-synthesis" class="canvas-tall" aria-label="傅里叶累加合成"></canvas>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>频域视角：FFT 频谱图（绿点标出已选中的前 N 项频率）</span>
+            <span class="panel-sub">横轴是频率，柱高代表该正弦波的能量</span>
+          </div>
+          <canvas id="canvas-spectrum" class="canvas-tall" aria-label="FFT频谱图"></canvas>
+        </div>
+      </div>
+
+      <div class="grid-two fourier-bottom-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <span>几何视角：旋转矢量圆叠加（Epicycles）</span>
+            <button id="btn-toggle-epicycle" class="btn-mini">暂停旋转</button>
+          </div>
+          <canvas id="canvas-epicycle" class="canvas-epicycle" aria-label="旋转矢量圆傅里叶展开"></canvas>
+        </div>
+
+        <div class="panel formula-panel">
+          <div class="panel-head">
+            <span>当前切片的傅里叶展开前几项</span>
+            <span class="panel-sub">每一项都是一个纯正弦波</span>
+          </div>
+          <div id="harmonic-list" class="harmonic-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stage 3 -->
+    <section id="stage-3" class="card stage-card">
+      <div class="stage-header">
+        <div>
+          <span class="stage-tag amber">STAGE 03 · WHY PIANO CAN SIMULATE THE TUNE</span>
+          <h2>三、为什么钢琴可以「模拟」它的调子？</h2>
+          <p class="lead-text">
+            钢琴的音色和人声、竹笛截然不同，也不能像人声那样连续滑音。那为什么用钢琴弹一遍，我们立刻就能听出“就是这首歌的调子”？核心在于以下三大物理与感知原理：
+          </p>
+        </div>
+      </div>
+
+      <!-- Principle 1: Pitch Quantization -->
+      <div class="panel">
+        <div class="panel-head">
+          <span>原理 1 · 音高抽样：把连续起伏的旋律“量化”到十二平均律琴键上</span>
+          <div class="btn-group compact">
+            <button class="btn-mini mode-shortcut" data-mode="original">▶ 听原声</button>
+            <button class="btn-mini mode-shortcut amber" data-mode="piano-melody">▶ 听钢琴单音模拟</button>
+            <button class="btn-mini mode-shortcut amber" data-mode="piano-full">▶ 听钢琴+和弦模拟</button>
+          </div>
+        </div>
+        <canvas id="canvas-pianoroll" class="canvas-pianoroll" aria-label="连续音高曲线与钢琴卷帘对比"></canvas>
+        <p class="caption-text">
+          <strong>蓝色曲线</strong>是原曲连续变化的基频轨迹（包含颤音、起音滑音与 ±15 cents 的人声飘移）；<strong>琥珀色方块</strong>是钢琴琴键的离散音高网格（<code>f = 440 × 2^((n-69)/12)</code>）。
+          人耳辨认“调子”靠的是音高走向和音程比例，因此钢琴把连续曲线离散化到最近琴键后，依然保留了 100% 的旋律骨架。
+        </p>
+      </div>
+
+      <!-- Principle 2: Same Harmonic Spacing, Different Waveform -->
+      <div class="panel">
+        <div class="panel-head">
+          <span>原理 2 · 傅里叶同频共振：波形虽然不同，基频与泛音刻度却完全对齐</span>
+          <span id="compare-badge" class="compare-badge">对比键：自动匹配 --</span>
+        </div>
+        <canvas id="canvas-compare" class="canvas-compare" aria-label="原曲与钢琴波形及频谱对比"></canvas>
+        <p class="caption-text">
+          看左边：原声波形与同音高钢琴波形在时域里长得<strong>完全不一样</strong>（这就是音色差异）。
+          看右边：把两者做傅里叶展开后，它们的能量峰都落在同一组整数倍频率刻度 <code>f₀, 2f₀, 3f₀, 4f₀...</code> 上！
+          听觉神经正是通过识别这组等间距的泛音阶梯来锁定音高，所以不同音色的钢琴能毫无障碍地“模拟”出同一段调子。
+        </p>
+      </div>
+
+      <!-- Interactive Piano Keyboard -->
+      <div class="panel">
+        <div class="panel-head">
+          <span>动手对比 · 点击任意钢琴键，把它的波形/频谱直接和当前歌曲切片对比</span>
+          <button id="btn-auto-match-key" class="btn-mini">↺ 回到当前切片自动匹配键</button>
+        </div>
+        <div id="virtual-piano" class="virtual-piano" aria-label="交互式虚拟钢琴键盘"></div>
+        <div id="key-compare-note" class="caption-text">
+          提示：试着点一个<strong>同音名不同八度</strong>（如差 12 个键）或<strong>五度音</strong>（如 C 与 G），观察右边频谱里仍然有一半以上的泛音竖线重合——这正是钢琴能用<strong>左手和弦</strong>为单薄旋律“补厚”调性的物理基础！
+        </div>
+      </div>
+
+      <!-- Principle 3 Summary Cards -->
+      <div class="pillars-grid">
+        <div class="pillar-card">
+          <div class="pillar-num">01</div>
+          <h3>调子 = 基频序列 f₀(t)</h3>
+          <p>歌曲的“调子”主要由随时间变化的基频比值（音程）决定，而不是由波形的细节形状决定。只要 f₀(t) 的阶梯走对了，调子就在。</p>
+        </div>
+        <div class="pillar-card">
+          <div class="pillar-num">02</div>
+          <h3>缺失基频也能被补全</h3>
+          <p>切换到上方的《卡农》缺失基频版可以看到：就算原声里 f₀ 很弱（如小手机外放），2f₀、3f₀、4f₀ 的间距仍指向同一个 f₀；钢琴能把丢失的低音基频重新补齐。</p>
+        </div>
+        <div class="pillar-card">
+          <div class="pillar-num">03</div>
+          <h3>锤击瞬态 + 和声锚定</h3>
+          <p>钢琴击弦有清晰的起音边界（帮助切分节拍），同时可双手奏出三度、五度和弦，让原本单调或微微跑调的旋律立刻拥有稳定的调性坐标。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>纯浏览器端 Web Audio API + 实时离散傅里叶变换（DFT / FFT）与 YIN 音高追踪驱动 · 支持任意本地音频文件分析</p>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
