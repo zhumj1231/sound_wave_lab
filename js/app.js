@@ -5,7 +5,6 @@
 import {
   computeMagnitudeSpectrum,
   decomposeSliceDFT,
-  resampleSlice,
   synthesizeFromComponents,
   detectPitchYIN,
   midiToNoteName,
@@ -195,10 +194,10 @@ function recomputeSliceAnalysis() {
   const pitch = rawRms >= 0.018 ? detectPitchYIN(pitchWindow, sr, 75, 1050) : null;
   const origSpectrum = computeMagnitudeSpectrum(wideSlice, sr, 4096, 3000);
 
-  // Exact DFT decomposition on 240-point resampled slice for crisp Fourier series synthesis
-  const M = 240;
-  const resampledOrig = resampleSlice(song.original, startSample, rawLen, M);
-  const dft = decomposeSliceDFT(resampledOrig, M / sliceDurSec);
+  // Exact O(M log M) Bluestein DFT on all raw samples (zero downsampling, full Nyquist bandwidth)
+  const M = rawSlice.length;
+  const resampledOrig = rawSlice;
+  const dft = decomposeSliceDFT(rawSlice, sr);
 
   const sortedComponents = [...dft.components];
   if (state.sortMode === 'energy') {
@@ -226,7 +225,7 @@ function recomputeSliceAnalysis() {
   // Take steady-state + early attack around 25ms in so it shows rich piano harmonics clearly
   const pOffset = Math.floor(0.022 * sr);
   const pianoRawSlice = pianoNoteAudio.subarray(pOffset, pOffset + rawLen);
-  const pianoResampled = resampleSlice(pianoNoteAudio, pOffset, rawLen, M);
+  const pianoResampled = pianoRawSlice;
   const pianoSpectrum = computeMagnitudeSpectrum(
     pianoNoteAudio.subarray(pOffset, Math.min(pianoNoteAudio.length, pOffset + Math.floor(0.065 * sr))),
     sr,
@@ -383,11 +382,11 @@ function renderFormulaCards() {
       live: `当前代入：fₛ=${sr} Hz (Δt=${dtUs} μs)，ΔT=${state.sliceDurMs} ms → N_raw=${rawLen} samples；当前切片 RMS=${rawRms.toFixed(4)}`,
     },
     {
-      title: '2. 怎么选取傅里叶频率 fₖ？（网格化）',
+      title: '2. 怎么选取傅里叶频率 fₖ？（全采样率 Bluestein FFT）',
       unit: 'Δf (Hz) · s',
-      eq: 'Δf = 1 / ΔT_sec ,   fₖ = k · Δf   (k = 1, 2, …, M/2)',
-      units: 'ΔT_sec 为窗口时长 (s)；频率不是乱选，而是以窗口倒数为步长等距排列；M=240 为重采样点数。',
-      live: `当前代入：ΔT=${sliceDurSec.toFixed(3)} s → 基准步长 Δf = 1/${sliceDurSec.toFixed(3)} = ${deltaF.toFixed(2)} Hz；可选频率为 ${deltaF.toFixed(1)}, ${(2 * deltaF).toFixed(1)}, ${(3 * deltaF).toFixed(1)} … Hz`,
+      eq: 'Δf = 1 / ΔT_sec ,   fₖ = k · Δf   (k = 1, 2, …, ⌊M/2⌋)',
+      units: `无降采样！直接对全部 M=${rawLen} 个原始点跑 O(M log M) Bluestein FFT（底层 ${dft.fftSize} 点 Radix-2 卷积），完整保留到 ${(sr / 2).toFixed(0)} Hz 奈奎斯特高频。`,
+      live: `当前代入：ΔT=${sliceDurSec.toFixed(3)} s → 基准步长 Δf = 1/${sliceDurSec.toFixed(3)} = ${deltaF.toFixed(2)} Hz；可选频率为 ${deltaF.toFixed(1)}, ${(2 * deltaF).toFixed(1)}, ${(3 * deltaF).toFixed(1)} … ${(sr / 2).toFixed(0)} Hz`,
     },
     {
       title: '3. 怎么计算每个 fₖ 的振幅 Aₖ 与相位 φₖ？',
@@ -873,14 +872,8 @@ function bindEvents() {
 
   el.btnAuditionRecon.addEventListener('click', () => {
     if (!state.analysis) return;
-    // Resample 240-pt reconstruction back to exact original slice sample length so pitch matches!
-    const reconAtSR = resampleSlice(
-      state.analysis.reconSlice,
-      0,
-      state.analysis.reconSlice.length,
-      state.analysis.rawSlice.length
-    );
-    engine.auditionSlice(reconAtSR, state.song.sampleRate, 1.3);
+    // reconSlice is already synthesized at full sampleRate (zero resampling!)
+    engine.auditionSlice(state.analysis.reconSlice, state.song.sampleRate, 1.3);
     updatePlayButton();
   });
 

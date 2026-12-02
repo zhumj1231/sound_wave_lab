@@ -106,30 +106,74 @@ export function computeMagnitudeSpectrum(samples, sampleRate, fftSize = 4096, ma
  * Returns DC offset and cosine components { k, freq, amp, phase, energy }
  * so that sum of components reconstructs the exact original slice.
  */
+/**
+ * Exact O(M log M) arbitrary-length Real DFT via Bluestein's FFT convolution.
+ * Computes exact frequencies up to Nyquist (sampleRate / 2) with zero downsampling.
+ */
 export function decomposeSliceDFT(slice, sampleRate) {
   const M = slice.length;
-  if (M < 4) return { dc: 0, components: [], M };
+  if (M < 4) return { dc: 0, components: [], M, durationSec: 0, fftSize: 0 };
 
   const half = Math.floor(M / 2);
   let dc = 0;
   for (let n = 0; n < M; n++) dc += slice[n];
   dc /= M;
 
+  // Next power of 2 >= 2*M - 1 for linear convolution via Radix-2 FFT
+  let fftSize = 1;
+  while (fftSize < 2 * M - 1) fftSize <<= 1;
+
+  const aR = new Float64Array(fftSize);
+  const aI = new Float64Array(fftSize);
+  const bR = new Float64Array(fftSize);
+  const bI = new Float64Array(fftSize);
+
+  const cosTable = new Float64Array(M);
+  const sinTable = new Float64Array(M);
+
+  for (let n = 0; n < M; n++) {
+    const ang = (Math.PI * n * n) / M;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    cosTable[n] = c;
+    sinTable[n] = s;
+
+    aR[n] = slice[n] * c;
+    aI[n] = -slice[n] * s;
+    bR[n] = c;
+    bI[n] = s;
+    if (n > 0) {
+      bR[fftSize - n] = c;
+      bI[fftSize - n] = s;
+    }
+  }
+
+  fft(aR, aI);
+  fft(bR, bI);
+
+  const cR = new Float64Array(fftSize);
+  const cI = new Float64Array(fftSize);
+  for (let i = 0; i < fftSize; i++) {
+    cR[i] = aR[i] * bR[i] - aI[i] * bI[i];
+    // Conjugate directly so forward fft() performs inverse FFT
+    cI[i] = -(aR[i] * bI[i] + aI[i] * bR[i]);
+  }
+  fft(cR, cI);
+
   const components = [];
   const durationSec = M / sampleRate;
 
   for (let k = 1; k <= half; k++) {
-    let re = 0;
-    let im = 0;
-    const omega = (2 * Math.PI * k) / M;
-    for (let n = 0; n < M; n++) {
-      const ang = omega * n;
-      re += slice[n] * Math.cos(ang);
-      im -= slice[n] * Math.sin(ang);
-    }
+    const convR = cR[k] / fftSize;
+    const convI = -cI[k] / fftSize;
+    const c = cosTable[k];
+    const s = sinTable[k];
+
+    const re = convR * c + convI * s;
+    const im = convI * c - convR * s;
 
     // For Nyquist bin when M is even, scale by 1/M instead of 2/M
-    const scale = (M % 2 === 0 && k === half) ? 1 / M : 2 / M;
+    const scale = M % 2 === 0 && k === half ? 1 / M : 2 / M;
     const a = re * scale;
     const b = -im * scale; // x(n) = dc + sum [ a cos(w n) + b sin(w n) ]
     const amp = Math.hypot(a, b);
@@ -149,7 +193,7 @@ export function decomposeSliceDFT(slice, sampleRate) {
     }
   }
 
-  return { dc, components, M, durationSec };
+  return { dc, components, M, durationSec, fftSize };
 }
 
 /**
